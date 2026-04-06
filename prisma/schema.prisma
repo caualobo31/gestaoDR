@@ -1,0 +1,422 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ============================================
+// OPERAÇÕES E PRODUTOS
+// ============================================
+
+model Operacao {
+  id              String      @id @default(cuid())
+  nome            String
+  descricao       String?
+  ativo           Boolean     @default(true)
+  ordem           Int         @default(0)
+
+  pixelId         String?
+  utmfyAccountId  String?
+
+  campanhas       Campanha[]
+  despesas        Despesa[]
+  metricasDiarias MetricaDiaria[]
+
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  @@map("operacoes")
+}
+
+// ============================================
+// ESTRUTURA DE CAMPANHAS (META ADS)
+// ============================================
+
+model Campanha {
+  id                String         @id @default(cuid())
+  operacaoId        String
+  operacao          Operacao       @relation(fields: [operacaoId], references: [id], onDelete: Cascade)
+
+  nome              String
+  externalId        String?
+  utmfyId           String?
+
+  tipo              TipoCampanha
+  dataLancamento    DateTime
+  estrutura         String
+  variacao          String?
+
+  numCampanhas      Int            @default(1)
+  numConjuntos      Int
+  numAnuncios       Int
+
+  status            StatusCampanha @default(ATIVA)
+  objetivo          String         @default("CONVERSIONS")
+  budget            Decimal?       @db.Decimal(10, 2)
+  budgetType        String?
+
+  conjuntos         Conjunto[]
+  metricasDiarias   MetricaDiaria[]
+
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  @@index([operacaoId])
+  @@index([tipo])
+  @@index([status])
+  @@index([dataLancamento])
+  @@map("campanhas")
+}
+
+model Conjunto {
+  id              String         @id @default(cuid())
+  campanhaId      String
+  campanha        Campanha       @relation(fields: [campanhaId], references: [id], onDelete: Cascade)
+
+  nome            String
+  externalId      String?
+  budget          Decimal?       @db.Decimal(10, 2)
+  status          StatusCampanha @default(ATIVA)
+
+  criativos       Criativo[]
+  metricasDiarias MetricaDiaria[]
+
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@index([campanhaId])
+  @@map("conjuntos")
+}
+
+model Criativo {
+  id              String         @id @default(cuid())
+  conjuntoId      String
+  conjunto        Conjunto       @relation(fields: [conjuntoId], references: [id], onDelete: Cascade)
+
+  numero          Int
+  nome            String?
+  externalId      String?
+
+  tipo            TipoCriativo
+  formato         String?
+  duracao         Int?
+
+  urlMedia        String?
+  headline        String?
+  primaryText     String?
+  description     String?
+  callToAction    String?
+  urlDestino      String?
+
+  angulo          String?
+  gancho          String?
+  tags            String[]
+
+  variacaoDe      String?
+  status          StatusCampanha @default(ATIVA)
+
+  metricasDiarias MetricaDiaria[]
+
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@index([conjuntoId])
+  @@index([numero])
+  @@map("criativos")
+}
+
+// ============================================
+// MÉTRICAS E PERFORMANCE
+// ============================================
+
+model MetricaDiaria {
+  id              String      @id @default(cuid())
+  data            DateTime    @db.Date
+
+  operacaoId      String?
+  operacao        Operacao?   @relation(fields: [operacaoId], references: [id], onDelete: Cascade)
+
+  campanhaId      String?
+  campanha        Campanha?   @relation(fields: [campanhaId], references: [id], onDelete: Cascade)
+
+  conjuntoId      String?
+  conjunto        Conjunto?   @relation(fields: [conjuntoId], references: [id], onDelete: Cascade)
+
+  criativoId      String?
+  criativo        Criativo?   @relation(fields: [criativoId], references: [id], onDelete: Cascade)
+
+  // Tier 3 - Tráfego
+  impressoes      Int         @default(0)
+  alcance         Int?        @default(0)
+  frequencia      Decimal?    @db.Decimal(5, 2)
+  cliques         Int         @default(0)
+  ctr             Decimal     @default(0) @db.Decimal(5, 2)
+  cpc             Decimal     @default(0) @db.Decimal(10, 2)
+  cpm             Decimal     @default(0) @db.Decimal(10, 2)
+
+  // Tier 2 - Funil
+  pageViews       Int         @default(0)
+  initiateCheckout Int        @default(0)
+  addToCart       Int?        @default(0)
+
+  // Tier 1 - Conversão
+  conversoes      Int         @default(0)
+  faturamento     Decimal     @default(0) @db.Decimal(10, 2)
+  gasto           Decimal     @default(0) @db.Decimal(10, 2)
+
+  // Calculadas
+  lucro           Decimal     @default(0) @db.Decimal(10, 2)
+  cpa             Decimal?    @db.Decimal(10, 2)
+  roi             Decimal?    @db.Decimal(5, 2)
+  roas            Decimal?    @db.Decimal(5, 2)
+
+  taxaPvParaIc    Decimal?    @db.Decimal(5, 2)
+  taxaIcParaConv  Decimal?    @db.Decimal(5, 2)
+
+  fonte           FonteDados  @default(MANUAL)
+  sincronizadoEm  DateTime?
+
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  @@unique([data, operacaoId, campanhaId, conjuntoId, criativoId])
+  @@index([data])
+  @@index([operacaoId, data])
+  @@index([campanhaId, data])
+  @@index([criativoId, data])
+  @@map("metricas_diarias")
+}
+
+// ============================================
+// GESTÃO FINANCEIRA
+// ============================================
+
+model Despesa {
+  id              String           @id @default(cuid())
+
+  descricao       String
+  valor           Decimal          @db.Decimal(10, 2)
+  data            DateTime         @db.Date
+
+  categoria       CategoriaDespesa
+  subcategoria    String?
+  tipo            TipoDespesa
+
+  operacaoId      String?
+  operacao        Operacao?        @relation(fields: [operacaoId], references: [id])
+
+  recorrente      Boolean          @default(false)
+  recorrenciaMeses Int?
+
+  comprovante     String?
+  notaFiscal      String?
+
+  pago            Boolean          @default(true)
+  dataPagamento   DateTime?        @db.Date
+
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  @@index([data])
+  @@index([categoria])
+  @@index([operacaoId])
+  @@map("despesas")
+}
+
+model FluxoCaixa {
+  id                  String      @id @default(cuid())
+  data                DateTime    @db.Date
+
+  saldoDisponivel     Decimal     @db.Decimal(10, 2)
+  saldoRetido         Decimal     @db.Decimal(10, 2)
+  saldoTotal          Decimal     @db.Decimal(10, 2)
+
+  proximoSaqueValor   Decimal?    @db.Decimal(10, 2)
+  proximoSaqueData    DateTime?   @db.Date
+
+  entradasDia         Decimal     @default(0) @db.Decimal(10, 2)
+  saidasDia           Decimal     @default(0) @db.Decimal(10, 2)
+
+  fonte               FonteDados  @default(MANUAL)
+
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+
+  @@unique([data])
+  @@index([data])
+  @@map("fluxo_caixa")
+}
+
+model Saque {
+  id              String      @id @default(cuid())
+
+  valor           Decimal     @db.Decimal(10, 2)
+  dataSolicitacao DateTime    @db.Date
+  dataCredito     DateTime?   @db.Date
+
+  status          StatusSaque @default(PENDENTE)
+
+  gateway         String
+  transacaoId     String?
+
+  taxaGateway     Decimal?    @db.Decimal(10, 2)
+  valorLiquido    Decimal?    @db.Decimal(10, 2)
+
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  @@index([dataSolicitacao])
+  @@map("saques")
+}
+
+// ============================================
+// INSIGHTS E ANÁLISES
+// ============================================
+
+model Insight {
+  id              String      @id @default(cuid())
+
+  tipo            TipoInsight
+  prioridade      Prioridade  @default(MEDIA)
+
+  titulo          String
+  descricao       String      @db.Text
+  recomendacao    String?     @db.Text
+
+  operacaoId      String?
+  campanhaId      String?
+  criativoId      String?
+
+  metrica         String?
+  valorAtual      Decimal?    @db.Decimal(10, 2)
+  valorAnterior   Decimal?    @db.Decimal(10, 2)
+  variacao        Decimal?    @db.Decimal(5, 2)
+
+  dataInicio      DateTime    @db.Date
+  dataFim         DateTime    @db.Date
+
+  lido            Boolean     @default(false)
+  arquivado       Boolean     @default(false)
+
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  @@index([prioridade, lido])
+  @@index([tipo])
+  @@map("insights")
+}
+
+// ============================================
+// CONFIGURAÇÕES E SISTEMA
+// ============================================
+
+model Configuracao {
+  id              String      @id @default(cuid())
+  chave           String      @unique
+  valor           String      @db.Text
+  tipo            String
+  descricao       String?
+  categoria       String
+
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  @@map("configuracoes")
+}
+
+model SincronizacaoLog {
+  id               String    @id @default(cuid())
+
+  fonte            String
+  tipo             String
+
+  status           String
+  registrosTotal   Int?
+  registrosSucesso Int?
+  registrosErro    Int?
+
+  inicio           DateTime
+  fim              DateTime?
+  duracao          Int?
+
+  erro             String?   @db.Text
+  detalhes         String?   @db.Text
+
+  createdAt        DateTime  @default(now())
+
+  @@index([fonte, createdAt])
+  @@map("sincronizacao_logs")
+}
+
+// ============================================
+// ENUMS
+// ============================================
+
+enum TipoCampanha {
+  ABO
+  CBO
+  MANUAL
+}
+
+enum StatusCampanha {
+  ATIVA
+  PAUSADA
+  ENCERRADA
+  TESTE
+}
+
+enum TipoCriativo {
+  VIDEO
+  IMAGE
+  CAROUSEL
+  COLLECTION
+}
+
+enum FonteDados {
+  MANUAL
+  UTMFY
+  META_ADS
+  GATEWAY
+  CALCULADO
+}
+
+enum CategoriaDespesa {
+  EQUIPE
+  ADS
+  FERRAMENTAS
+  INFRA
+  IMPOSTOS
+  MARKETING
+  JURIDICO
+  OUTROS
+}
+
+enum TipoDespesa {
+  FIXA
+  VARIAVEL
+}
+
+enum StatusSaque {
+  PENDENTE
+  PROCESSANDO
+  CONCLUIDO
+  CANCELADO
+}
+
+enum TipoInsight {
+  PERFORMANCE
+  ANOMALIA
+  OPORTUNIDADE
+  ALERTA
+  RECOMENDACAO
+}
+
+enum Prioridade {
+  BAIXA
+  MEDIA
+  ALTA
+  CRITICA
+}
